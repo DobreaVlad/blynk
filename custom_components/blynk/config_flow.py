@@ -84,9 +84,15 @@ class BlynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
                 pin_config[CONF_PIN_TYPE] = pin_type
                 if pin_type == PIN_TYPE_INPUT_NUMBER:
-                    pin_config.setdefault("min", INPUT_NUMBER_MIN)
-                    pin_config.setdefault("max", INPUT_NUMBER_MAX)
-                    pin_config.setdefault("step", INPUT_NUMBER_STEP)
+                    pin_config["min"] = user_input.get(
+                        f"min_{pin}", pin_config.get("min", INPUT_NUMBER_MIN)
+                    )
+                    pin_config["max"] = user_input.get(
+                        f"max_{pin}", pin_config.get("max", INPUT_NUMBER_MAX)
+                    )
+                    pin_config["step"] = user_input.get(
+                        f"step_{pin}", pin_config.get("step", INPUT_NUMBER_STEP)
+                    )
                     pin_config.setdefault("mode", "slider")
                 new_pins[pin] = pin_config
             new_data["pins"] = new_pins
@@ -96,15 +102,48 @@ class BlynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = {}
         for pin, pin_config in sorted(pins.items()):
+            pin_type = pin_config.get(CONF_PIN_TYPE, PIN_TYPE_SENSOR)
             schema[vol.Required(
                 f"type_{pin}",
-                default=pin_config.get(CONF_PIN_TYPE, PIN_TYPE_SENSOR),
+                default=pin_type,
             )] = selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[{"value": k, "label": v} for k, v in PIN_TYPE_OPTIONS.items()],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             )
+            if pin_type == PIN_TYPE_INPUT_NUMBER:
+                schema[vol.Required(
+                    f"min_{pin}",
+                    default=pin_config.get("min", INPUT_NUMBER_MIN),
+                )] = selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=-100000,
+                        max=100000,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                )
+                schema[vol.Required(
+                    f"max_{pin}",
+                    default=pin_config.get("max", INPUT_NUMBER_MAX),
+                )] = selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=-100000,
+                        max=100000,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                )
+                schema[vol.Required(
+                    f"step_{pin}",
+                    default=pin_config.get("step", INPUT_NUMBER_STEP),
+                )] = selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0.001,
+                        max=100000,
+                        step=0.001,
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                )
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(schema),
