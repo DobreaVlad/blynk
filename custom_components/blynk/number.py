@@ -63,12 +63,14 @@ class BlynkNumber(BlynkEntity, NumberEntity):
             _LOGGER.debug("Setting number input %s (MQTT: %s) to %s", 
                          self._pin, self._get_mqtt_topic(), value)
             
-            # MQTT kullanılıyorsa MQTT ile gönder
-            if self._use_mqtt and self._mqtt_client and self._mqtt_client.connected:
-                await self._mqtt_client.async_publish(self._get_mqtt_topic(), str(value))
-            else:
-                # HTTP API ile gönder
-                await self._api.set_pin_value(self._pin, value)
+            # Use the HTTP API for writes even when MQTT is enabled for reads.
+            # Blynk Cloud can accept the MQTT connection while silently dropping
+            # device-side virtual-pin writes; the HTTP endpoint gives HA a real
+            # success/failure result for number.set_value.
+            written = await self._api.set_pin_value(self._pin, value)
+            if not written:
+                _LOGGER.error("Blynk rejected number write for %s", self._pin)
+                return
             
             # Yerel durumu hemen güncelle
             if self.coordinator.data:
