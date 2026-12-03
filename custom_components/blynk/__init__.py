@@ -100,9 +100,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     else:
                         value = data
                     
-                    # Pin mapping yapılmışsa ve coordinator varsa güncelle
-                    if pin_name in pin_mapping and coordinator is not None:
-                        pin_number = pin_mapping[pin_name]
+                    # Blynk MQTT topics normally contain virtual1/virtual2,
+                    # while the saved mapping uses the displayed pin names.
+                    # Accept both forms so live sensor updates are not lost.
+                    topic_pin = pin_name.replace("VIRTUAL", "V", 1)
+                    pin_number = topic_pin if topic_pin in entry.data["pins"] else pin_mapping.get(pin_name)
+
+                    if pin_number and coordinator is not None:
                         # Pin numarasını düzelt
                         if not pin_number.startswith("V"):
                             pin_number = "V" + pin_number
@@ -164,11 +168,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     async def async_update_data() -> dict[str, Any]:
         """Fetch data from API."""
-        if use_mqtt and mqtt_client and mqtt_client.connected:
-            _LOGGER.debug("Using MQTT, skipping HTTP poll")
-            return coordinator.data if coordinator.data else initial_data
-        
-        # HTTP polling
+        # Poll the HTTP API even when MQTT is connected.  Blynk MQTT does not
+        # reliably publish every device-side sensor change, so HTTP polling is
+        # the authoritative refresh path and MQTT remains a low-latency update.
         try:
             data = await api.get_all_pins()
             _LOGGER.debug(
@@ -178,6 +180,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             if not data:
                 raise UpdateFailed("No data received")
+            if use_mqtt and coordinator.data:
+                merged = dict(coordinator.data)
+                merged.update(data)
+                return merged
             return data
         except Exception as err:
             _LOGGER.error(
@@ -188,8 +194,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     scan_interval = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     if use_mqtt and mqtt_client and mqtt_client.connected:
-        scan_interval = max(scan_interval, 300)
-        _LOGGER.info("MQTT enabled, using %s second poll interval for fallback", scan_interval)
+        _LOGGER.info("MQTT enabled; HTTP polling remains active every %s seconds", scan_interval)
 
     coordinator = DataUpdateCoordinator(
         hass,
