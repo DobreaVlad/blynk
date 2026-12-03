@@ -66,6 +66,50 @@ class BlynkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._mqtt_client = None
         self._api = None
 
+    async def async_step_reconfigure(self, user_input=None):
+        """Allow pin entity types to be changed without removing the device."""
+        entry_id = self.context.get("entry_id")
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            return self.async_abort(reason="not_found")
+
+        pins = entry.data.get("pins", {})
+        if user_input is not None:
+            new_data = dict(entry.data)
+            new_pins = {}
+            for pin, original in pins.items():
+                pin_config = dict(original)
+                pin_type = user_input.get(
+                    f"type_{pin}", pin_config.get(CONF_PIN_TYPE, PIN_TYPE_SENSOR)
+                )
+                pin_config[CONF_PIN_TYPE] = pin_type
+                if pin_type == PIN_TYPE_INPUT_NUMBER:
+                    pin_config.setdefault("min", INPUT_NUMBER_MIN)
+                    pin_config.setdefault("max", INPUT_NUMBER_MAX)
+                    pin_config.setdefault("step", INPUT_NUMBER_STEP)
+                    pin_config.setdefault("mode", "slider")
+                new_pins[pin] = pin_config
+            new_data["pins"] = new_pins
+            self.hass.config_entries.async_update_entry(entry, data=new_data)
+            await self.hass.config_entries.async_reload(entry.entry_id)
+            return self.async_abort(reason="reconfigure_successful")
+
+        schema = {}
+        for pin, pin_config in sorted(pins.items()):
+            schema[vol.Required(
+                f"type_{pin}",
+                default=pin_config.get(CONF_PIN_TYPE, PIN_TYPE_SENSOR),
+            )] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": k, "label": v} for k, v in PIN_TYPE_OPTIONS.items()],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(schema),
+        )
+
     async def async_step_user(self, user_input=None):
         """Step 1: Token and MQTT selection only."""
         errors = {}
